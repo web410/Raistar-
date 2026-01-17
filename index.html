@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trader Dashboard Pro</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+:root {
+    --bg-primary:#0d1117;
+    --bg-secondary:#161b22;
+    --bg-widget:#21262d;
+    --text-primary:#c9d1d9;
+    --text-secondary:#8b949e;
+    --accent-green:#238636;
+    --accent-red:#da3633;
+    --accent-blue:#58a6ff;
+    --border-color:#30363d;
+}
+
+*{margin:0;padding:0;box-sizing:border-box}
+
+body{
+    font-family:'Poppins',sans-serif;
+    background:var(--bg-primary);
+    color:var(--text-primary);
+}
+
+.container{max-width:1400px;margin:auto;padding:20px}
+
+header{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding-bottom:15px;
+    border-bottom:1px solid var(--border-color);
+}
+
+.dashboard{
+    margin-top:20px;
+    display:grid;
+    grid-template-columns:repeat(4,1fr);
+    gap:20px;
+}
+
+.widget{
+    background:var(--bg-widget);
+    border:1px solid var(--border-color);
+    border-radius:8px;
+    padding:20px;
+}
+
+.widget h2{
+    font-size:1.1rem;
+    margin-bottom:15px;
+    border-bottom:1px solid var(--border-color);
+    padding-bottom:10px;
+}
+
+.portfolio{grid-row:span 2}
+.chart{grid-column:span 2;grid-row:span 2}
+.watchlist{grid-row:span 2}
+
+.value{font-size:2rem;font-weight:700}
+.positive{color:var(--accent-green)}
+.negative{color:var(--accent-red)}
+
+table{width:100%;border-collapse:collapse}
+th,td{padding:8px;font-size:.9rem;border-bottom:1px solid var(--border-color)}
+
+input,select,button{
+    padding:10px;
+    border-radius:5px;
+    border:1px solid var(--border-color);
+    background:var(--bg-secondary);
+    color:var(--text-primary);
+}
+
+button{cursor:pointer;font-weight:600}
+.buy{background:var(--accent-green)}
+.sell{background:var(--accent-red)}
+
+@media(max-width:1100px){
+    .dashboard{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:700px){
+    .dashboard{grid-template-columns:1fr}
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+<header>
+    <h1>Trader Dashboard Pro</h1>
+    <div id="clock"></div>
+</header>
+
+<main class="dashboard">
+
+<section class="widget portfolio">
+    <h2>Portfolio</h2>
+    <div class="value" id="totalValue">$0.00</div>
+    <p>Cash: <strong id="cash">$0.00</strong></p>
+    <canvas id="allocationChart" style="height:200px"></canvas>
+</section>
+
+<section class="widget chart">
+    <h2>Performance</h2>
+    <canvas id="performanceChart"></canvas>
+</section>
+
+<section class="widget watchlist">
+    <h2>Positions</h2>
+    <table>
+        <thead>
+            <tr><th>Symbol</th><th>Qty</th><th>Value</th></tr>
+        </thead>
+        <tbody id="positions"></tbody>
+    </table>
+</section>
+
+<section class="widget">
+    <h2>Quick Trade</h2>
+    <form id="tradeForm">
+        <input id="symbol" placeholder="Symbol" required>
+        <input id="qty" type="number" placeholder="Qty" required>
+        <select id="side">
+            <option value="buy">Buy</option>
+            <option value="sell">Sell</option>
+        </select>
+        <button class="buy" type="submit">Execute</button>
+    </form>
+</section>
+
+</main>
+</div>
+
+<script>
+/* CONFIG */
+const format = v => `$${v.toLocaleString(undefined,{minimumFractionDigits:2})}`;
+
+/* CLOCK */
+setInterval(()=>clock.textContent=new Date().toLocaleString(),1000);
+
+/* STATE */
+let portfolio = JSON.parse(localStorage.getItem('portfolio')) || {
+    cash:50000,
+    positions:{},
+    history:[]
+};
+
+/* MOCK PRICE */
+const price = () => +(Math.random()*100+50).toFixed(2);
+
+/* UPDATE UI */
+function render(){
+    let total = portfolio.cash;
+    positions.innerHTML = '';
+
+    Object.entries(portfolio.positions).forEach(([s,p])=>{
+        total += p.value;
+        positions.innerHTML += `
+            <tr>
+                <td>${s}</td>
+                <td>${p.qty}</td>
+                <td>${format(p.value)}</td>
+            </tr>`;
+    });
+
+    totalValue.textContent = format(total);
+    cash.textContent = format(portfolio.cash);
+    localStorage.setItem('portfolio',JSON.stringify(portfolio));
+}
+
+/* TRADE */
+tradeForm.addEventListener('submit',e=>{
+    e.preventDefault();
+    const s = symbol.value.toUpperCase();
+    const q = +qty.value;
+    const side = sideSelect = side.value;
+    const p = price();
+    const cost = q*p;
+
+    portfolio.positions[s] ??= {qty:0,value:0};
+
+    if(side==='buy'){
+        if(portfolio.cash < cost) return alert('No cash');
+        portfolio.cash -= cost;
+        portfolio.positions[s].qty += q;
+        portfolio.positions[s].value += cost;
+    }else{
+        portfolio.cash += cost;
+        portfolio.positions[s].qty -= q;
+        portfolio.positions[s].value -= cost;
+    }
+
+    performance.data.labels.push(new Date().toLocaleTimeString());
+    performance.data.datasets[0].data.push(
+        portfolio.cash + Object.values(portfolio.positions).reduce((a,b)=>a+b.value,0)
+    );
+    performance.update();
+    render();
+    tradeForm.reset();
+});
+
+/* CHARTS */
+const performance = new Chart(performanceChart,{
+    type:'line',
+    data:{labels:[],datasets:[{data:[],borderColor:'#58a6ff',fill:true}]},
+    options:{responsive:true,plugins:{legend:{display:false}}}
+});
+
+new Chart(allocationChart,{
+    type:'doughnut',
+    data:{labels:['Stocks','Cash'],datasets:[{data:[70,30],backgroundColor:['#58a6ff','#238636']}]},
+    options:{plugins:{legend:{position:'bottom'}}}
+});
+
+render();
+</script>
+</body>
+</html>
